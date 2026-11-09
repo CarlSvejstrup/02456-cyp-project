@@ -21,44 +21,58 @@ from models.gbm import LightGBMModel
 from prepare_data import REG, CLS
 
 
+# Since there are alot of holes in the dataset: Molecules could have a target (pLC50)
+# for one feature (CYP enzyme) but not for another so we mask those NaNs
 def masked_loss(pred, y, task, mean, std):
     mask = torch.isfinite(y)
     if not mask.any():
         return None
     # Index BEFORE applying the loss: multiplying NaN losses by zero is not safe.
     if task == 'regression':
-        return nn.functional.mse_loss(pred[mask], ((y - mean) / std)[mask])
+        return nn.functional.mse_loss(pred[mask], ((y - mean) / std)[mask]) # Normalizing under regression, since scale is different
     return nn.functional.binary_cross_entropy_with_logits(pred[mask], y[mask])
 
 
-def metrics(frame, predictions, targets, task):
+def metrics(frame, predictions, targets, task): # Calculating metrics
+    """Calculation of the metrics used for regression and classification tasks"""
     result = {}
-    for j, target in enumerate(targets):
-        y = frame[target].to_numpy(dtype=float)
-        mask = np.isfinite(y)
-        y, pred = y[mask], predictions[mask, j]
-        if not len(y):
-            result[target] = {'n': 0, ('ST-RAE' if task == 'regression' else 'MCC'): None}
+    for j, target in enumerate(targets): 
+        y = frame[target].to_numpy(dtype=float) # Frame here is molecules target
+        mask = np.isfinite(y) # Mask only values
+        y, pred = y[mask], predictions[mask, j] # true value; y, and predicted value; pred. (Masked) 
+        
+        if not len(y): # If there is no labels?
+            result[target] = {'n': 0, ('ST-RAE' if task == 'regression' else 'MCC'): Nne}
             continue
+        
         if task == 'regression':
+            # intervals of truth
             low = frame[target + '_conf_low'].to_numpy(dtype=float)[mask]
             high = frame[target + '_conf_high'].to_numpy(dtype=float)[mask]
+
+            # Raise error if NaN values
             if not (np.isfinite(low).all() and np.isfinite(high).all() and (low <= high).all()):
                 raise ValueError(f'Invalid credible intervals for {target}')
+
+            # Distance to the nearest edge if we are outside
             distance = lambda p: np.maximum(low - p, 0) + np.maximum(p - high, 0)
             denom = distance(y.mean()).sum()
             result[target] = {'MAE': float(mean_absolute_error(y, pred)),
                               'R2': float(r2_score(y, pred)) if len(y) > 1 else None,
-                              'ST-RAE': float(distance(pred).sum() / denom) if denom > 0 else None,
+                              'ST-RAE': float(distance(pred).sum() / denom) if denom > 0 else None, # Main metric
                               'n': len(y)}
-        else:
+            
+        else: # Classification metrics
             both = len(np.unique(y)) == 2
-            result[target] = {'MCC': float(matthews_corrcoef(y, pred >= .5)),
+            result[target] = {'MCC': float(matthews_corrcoef(y, pred >= .5)), # Main metric
                               'AUROC': float(roc_auc_score(y, pred)) if both else None,
                               'AP': float(average_precision_score(y, pred)) if both else None,
                               'n': len(y), 'positive_fraction': float(y.mean())}
+    # Main metrics
     primary = 'ST-RAE' if task == 'regression' else 'MCC'
+
     scores = [result[t][primary] for t in targets]
+
     # Do not silently omit an endpoint when reporting a macro score.
     result['macro_' + primary] = (float(np.mean(scores))
         if all(s is not None and np.isfinite(s) for s in scores) else None)
@@ -66,14 +80,18 @@ def metrics(frame, predictions, targets, task):
 
 
 @torch.no_grad()
+# Prediction function (no grad) 
 def predict(model, loader, task, mean, std):
+    """Prediction of the model"""
     model.eval()
     out = []
     for batch in loader:
-        p = model(batch)
-        p = p * std + mean if task == 'regression' else p.sigmoid()
-        out.append(p.float().cpu().numpy())
-    values = np.concatenate(out)
+        p = model(batch) # Prediction
+        # Convert back to pLC50 units in regression and sigmoid under classification
+        p = p * std + mean if task == 'regression' else p.sigmoid() 
+        out.append(p.float().cpu().numpy()) 
+
+    values = np.concatenate(out) # concat batches together 
     if not np.isfinite(values).all():
         raise RuntimeError('Nonfinite predictions')
     return values
@@ -81,59 +99,82 @@ def predict(model, loader, task, mean, std):
 
 def train_torch(cfg, train, val, targets, task, data, out):
     """Trains a torch model with the epoch loop; returns a function frame -> predictions."""
-    if cfg.train.epochs < 1 or cfg.train.batch_size < 1:
+
+    if cfg.train.epochs < 1 or cfg.train.batch_size < 1: # cfg is config file
         raise ValueError('epochs and batch_size must be positive')
+
+    
     model = MODELS[cfg.model.type](cfg.model, cfg.readout, len(targets), data, cfg.device)
     model.fit_preprocessing(train)  # Feature scaling etc. is fitted on the training split ONLY.
     mean = torch.zeros(len(targets), device=model.device)
     std = torch.ones_like(mean)
+
     if task == 'regression':
         # Fit scaling on the training fold ONLY, separately for each observed endpoint.
         mean = torch.tensor(train[targets].mean().to_numpy(), dtype=torch.float32, device=model.device)
-        std = torch.tensor(train[targets].std(ddof=0).to_numpy(), dtype=torch.float32,
-                           device=model.device).clamp_min(1e-6)
+        std = torch.tensor(train[targets].std(ddof=0).to_numpy(), dtype=torch.float32, device=model.device).clamp_min(1e-6)
+
+    # Data loading    
     batch_size = cfg.train.batch_size
     train_loader = model.loader(train, targets, batch_size, shuffle=True)
     val_loader = model.loader(val, targets, batch_size)
+
+    # Optimizer
     optimizer = torch.optim.AdamW(model.param_groups(), weight_decay=cfg.train.weight_decay)
+
     best = float('inf')
+
+    # Training
     for epoch in range(1, cfg.train.epochs + 1):
         model.train()
         loss_sum, observed = 0., 0
+
         for batch in train_loader:
             y = batch['y'].to(model.device)
-            loss = masked_loss(model(batch).float(), y, task, mean, std)
+            loss = masked_loss(model(batch).float(), y, task, mean, std) # Using the masked loss
             if loss is None:
                 continue
             if not torch.isfinite(loss):
                 raise RuntimeError('Nonfinite training loss')
+            
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
+            # clipping the gradients to avoid explotion
             nn.utils.clip_grad_norm_([p for g in optimizer.param_groups for p in g['params']],
-                                     cfg.train.grad_clip)
+                                     cfg.train.grad_clip) 
+            
             optimizer.step()
             n = int(torch.isfinite(y).sum())
             loss_sum += loss.item() * n
             observed += n
+
+        # Metrics    
         score = metrics(val, predict(model, val_loader, task, mean, std), targets, task)
         primary = score['macro_ST-RAE' if task == 'regression' else 'macro_MCC']
+
         if primary is None:
             raise ValueError('Validation metric undefined; check endpoint coverage and split')
-        selection = primary if task == 'regression' else -primary
-        record = {'epoch': epoch, 'train_loss': loss_sum / observed, **score}
+        
+        selection = primary if task == 'regression' else -primary # ST-RAE -> low = good, MCC -> high = good
+        record = {'epoch': epoch, 'train_loss': loss_sum / observed, **score} # loggin
+
         with (out / 'history.jsonl').open('a') as f:
             f.write(json.dumps(record) + '\n')
         print(json.dumps(record), flush=True)
+
+        # Checkpointing epoch if the model is better
         if selection < best:
             best = selection
             torch.save({'model': model.state_dict(), 'mean': mean, 'std': std,
                         'epoch': epoch, 'config': cfg_dict(cfg)}, out / 'best.pt')
+            
+    # Restore the best epoch, not the last one, before predicting
     saved = torch.load(out / 'best.pt', map_location=model.device, weights_only=True)
     model.load_state_dict(saved['model'])
-    mean, std = saved['mean'], saved['std']
+    mean, std = saved['mean'], saved['std']   # needed to unscale regression output
     print(f'Best epoch: {saved["epoch"]}', flush=True)
-    return lambda frame: predict(model, model.loader(frame, targets, batch_size), task, mean, std)
 
+    return lambda frame: predict(model, model.loader(frame, targets, batch_size), task, mean, std)
 
 def cfg_dict(cfg):
     return OmegaConf.to_container(cfg, resolve=True)
