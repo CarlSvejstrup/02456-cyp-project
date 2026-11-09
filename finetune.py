@@ -179,24 +179,37 @@ def train_torch(cfg, train, val, targets, task, data, out):
 def cfg_dict(cfg):
     return OmegaConf.to_container(cfg, resolve=True)
 
-
+# Hydre for config file
 @hydra.main(config_path='conf', config_name='config', version_base='1.3')
+
 def main(cfg):
     if cfg.task not in ('regression', 'classification'):
         raise ValueError(f'Unknown task {cfg.task!r}')
+
+    # Where Hydra puts this run, and where the data lives
     out = Path(HydraConfig.get().runtime.output_dir)
     data = Path(cfg.data)
+
+    # Seeds
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
     torch.cuda.manual_seed_all(cfg.seed)
+
+    # 4 enzymes for regression, 2 for classification
     task = cfg.task
     targets = REG if task == 'regression' else CLS
+
+    # Load the data splits
     train_all = pd.read_csv(data / task / 'train.csv')
     val_all = pd.read_csv(data / task / 'val.csv')
-    frame = pd.concat([train_all, val_all], ignore_index=True)
+    frame = pd.concat([train_all, val_all], ignore_index=True) 
+
+    # Only inlcude data with labels
     train = train_all[train_all[targets].notna().any(axis=1)].copy()
     val = val_all[val_all[targets].notna().any(axis=1)].copy()
+
+    # Sanity
     if not len(train) or not len(val):
         raise ValueError('Empty train or validation set')
     if set(train_all.canonical_smiles) & set(val_all.canonical_smiles):
@@ -209,6 +222,8 @@ def main(cfg):
                 raise ValueError(f'Nonbinary labels: {t}')
             if train[t].nunique() != 2 or val[t].nunique() != 2:
                 raise ValueError(f'{t} needs both classes in train and validation; revise split')
+
+    # Adding things to config for reproducability
     config = cfg_dict(cfg)
     packages = ['torch', 'atom-jepa', 'rdkit', 'numpy', 'pandas', 'scikit-learn', 'hydra-core',
                 'descriptastorus', 'lightgbm']
@@ -219,9 +234,12 @@ def main(cfg):
                                 for name in ['train', 'val', 'test']})
     (out / 'config.json').write_text(json.dumps(config, indent=2))
     frame[['Molecule_Name', 'key', 'split']].to_csv(out / 'split.csv', index=False)
+
     # Sanity baseline fitted on training labels only.
     baseline = np.tile(train[targets].mean().to_numpy(), (len(val), 1))
     (out / 'baseline_metrics.json').write_text(json.dumps(metrics(val, baseline, targets, task), indent=2))
+
+    # Training paths:
     if cfg.model.type == 'lightgbm':
         model = LightGBMModel(cfg.model, data, cfg.seed)
         best = model.fit(train, val, targets, task, out)
@@ -229,11 +247,15 @@ def main(cfg):
         predict_frame = model.predict
     else:
         predict_frame = train_torch(cfg, train, val, targets, task, data, out)
+
+    # Validation score
     validation_predictions = predict_frame(val)
     (out / 'validation_metrics.json').write_text(json.dumps(metrics(val, validation_predictions, targets, task), indent=2))
     vp = val[['SMILES', 'Molecule_Name']].copy()
     vp[targets] = validation_predictions
     vp.to_csv(out / 'validation_predictions.csv', index=False)
+
+
     # Only now load and evaluate the held-out labelled test split.
     test = pd.read_csv(data / task / 'test.csv')
     if not len(test):
@@ -243,6 +265,7 @@ def main(cfg):
     predictions = predict_frame(test)
     test_scores = metrics(test, predictions, targets, task)
     (out / 'test_metrics.json').write_text(json.dumps(test_scores, indent=2))
+    
     # Classification exports probabilities; metrics use a fixed 0.5 threshold.
     output = test[['SMILES', 'Molecule_Name']].copy()
     output[targets] = predictions
