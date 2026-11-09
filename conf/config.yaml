@@ -10,9 +10,11 @@ task: regression        # regression | classification
 data: data              # Output folder of prepare_data.py
 seed: 42
 device: cuda
+eval_test: true # false under hyp-search (only val)
 
 hydra:
   run:
     dir: runs/${task}/${model.name}/${now:%Y-%m-%d_%H-%M-%S}
   job:
     chdir: false
+
