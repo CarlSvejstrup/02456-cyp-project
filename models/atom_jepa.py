@@ -57,3 +57,9 @@ class AtomJEPAModel(nn.Module):
 
     def forward(self, batch):
         return self.readout(self.encoder(batch))  # Differentiable forward; do NOT use encoder.embed().
+
+    def unfreeze_encoder(self):
+        self.cfg.freeze_encoder = False
+        self.encoder.set_grad_checkpointing(True)
+        self.encoder.requires_grad_(True)
+        self.encoder.train()

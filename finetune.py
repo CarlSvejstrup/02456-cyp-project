@@ -126,6 +126,12 @@ def train_torch(cfg, train, val, targets, task, data, out):
 
     # Training
     for epoch in range(1, cfg.train.epochs + 1):
+        # Partly frozen training. Unfreeze after freeze_epochs
+        if cfg.model.get('freeze_epochs', 0) and epoch == cfg.model.freeze_epochs + 1:
+            model.unfreeze_encoder() # use the unfrozen encoder
+            # Set optimizer fresh 
+            optimizer = torch.optim.AdamW(model.param_groups(), weight_decay=cfg.train.weight_decay)
+            
         model.train()
         loss_sum, observed = 0., 0
 
