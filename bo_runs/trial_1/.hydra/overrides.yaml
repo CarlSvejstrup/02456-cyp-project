@@ -1,0 +1,4 @@
+- task=classification
+- model=atom_jepa
+- train.epochs=1
+- readout.num_layers=1

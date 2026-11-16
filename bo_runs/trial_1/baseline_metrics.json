@@ -1,0 +1,17 @@
+{
+  "CYP2D6_is_TDI": {
+    "MCC": 0.0,
+    "AUROC": 0.5,
+    "AP": 0.25,
+    "n": 4,
+    "positive_fraction": 0.25
+  },
+  "CYP3A4_is_TDI": {
+    "MCC": 0.0,
+    "AUROC": 0.5,
+    "AP": 0.030303030303030304,
+    "n": 33,
+    "positive_fraction": 0.030303030303030304
+  },
+  "macro_MCC": 0.0
+}
