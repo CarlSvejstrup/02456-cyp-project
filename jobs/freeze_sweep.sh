@@ -46,6 +46,7 @@ for f in train val test; do
 done
 # Results go to runs/<task>/<model>/<timestamp>/ (set in conf/config.yaml).
 echo "Variant $LSB_JOBINDEX: ${VARIANT[*]}"
+# eval_test=false: sweeps pick on validation. Test is only touched in Part 5.
 python -u finetune.py model=atom_jepa task="$TASK" seed=42 device=cuda \
-    model.precision=bf16 train.batch_size=32 "${VARIANT[@]}" \
+    model.precision=bf16 train.batch_size=32 eval_test=false "${VARIANT[@]}" \
     "hydra.run.dir=runs/$TASK/atom_jepa/freeze_${LSB_JOBID}_v${LSB_JOBINDEX}" $OVERRIDES

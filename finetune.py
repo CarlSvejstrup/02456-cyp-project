@@ -103,6 +103,10 @@ def train_torch(cfg, train, val, targets, task, data, out):
     if cfg.train.epochs < 1 or cfg.train.batch_size < 1: # cfg is config file
         raise ValueError('epochs and batch_size must be positive')
 
+    # Save the config now, before unfreezing flips freeze_encoder and the
+    # checkpoint ends up claiming it was full fine-tuning all along.
+    requested = cfg_dict(cfg)
+
     
     model = MODELS[cfg.model.type](cfg.model, cfg.readout, len(targets), data, cfg.device)
     model.fit_preprocessing(train)  # Feature scaling etc. is fitted on the training split ONLY.
@@ -172,7 +176,7 @@ def train_torch(cfg, train, val, targets, task, data, out):
         if selection < best:
             best = selection
             torch.save({'model': model.state_dict(), 'mean': mean, 'std': std,
-                        'epoch': epoch, 'config': cfg_dict(cfg)}, out / 'best.pt')
+                        'epoch': epoch, 'config': requested}, out / 'best.pt')
             
     # Restore the best epoch, not the last one, before predicting
     saved = torch.load(out / 'best.pt', map_location=model.device, weights_only=True)
