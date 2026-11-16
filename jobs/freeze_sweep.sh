@@ -22,6 +22,7 @@ OVERRIDES="${OVERRIDES:-}"
 
 # Submit from the starter directory. Set up this venv BEFORE submitting.
 cd "${LS_SUBCWD:?Submit using bsub from the starter directory}"
+module load python3/3.12.11
 source "${CYP_VENV:-$PWD/.venv}/bin/activate"
 export OMP_NUM_THREADS=4
 export MKL_NUM_THREADS=4
@@ -46,4 +47,5 @@ done
 # Results go to runs/<task>/<model>/<timestamp>/ (set in conf/config.yaml).
 echo "Variant $LSB_JOBINDEX: ${VARIANT[*]}"
 python -u finetune.py model=atom_jepa task="$TASK" seed=42 device=cuda \
-    model.precision=bf16 train.batch_size=32 "${VARIANT[@]}" $OVERRIDES
+    model.precision=bf16 train.batch_size=32 "${VARIANT[@]}" \
+    "hydra.run.dir=runs/$TASK/atom_jepa/freeze_${LSB_JOBID}_v${LSB_JOBINDEX}" $OVERRIDES
