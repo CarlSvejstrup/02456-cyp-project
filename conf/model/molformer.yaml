@@ -1,0 +1,21 @@
+# @package _global_
+# Part 4: frozen MoLFormer embeddings -> readout head. SMILES in, no conformers.
+defaults:
+  - override /readout: mlp
+
+model:
+  name: molformer
+  type: features
+  featurizers: [molformer]
+  molformer:
+    checkpoint: ibm-research/MoLFormer-XL-both-10pct
+    device: cuda
+  scaling: none
+  readout_lr: 1.0e-3
+  feature_workers: 1      # One process: it is a GPU model
+
+train:
+  epochs: 100
+  batch_size: 64
+  weight_decay: 1.0e-2
+  grad_clip: 10.0
