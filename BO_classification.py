@@ -49,6 +49,8 @@ def objective(trial):
             "finetune.py",
             f"task={task}",
             "model=atom_jepa",
+            "model.precision=bf16",
+            "train.batch_size=32",
             f"readout.dropout={dropout}",
             f"readout.hidden_dim={hidden_dim}",
             f"readout.num_layers={num_layers}",
