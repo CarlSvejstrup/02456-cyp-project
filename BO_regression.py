@@ -87,7 +87,7 @@ if task == "regression":
             study_name="BO_run_1"
     )
 
-study.optimize(objective, n_trials=50)
+study.optimize(objective, n_trials=5000)
 
 print("Best score:", study.best_value)
 print("Best parameters:", study.best_params)
