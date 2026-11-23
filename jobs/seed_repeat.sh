@@ -1,6 +1,6 @@
 #!/bin/bash
 #BSUB -q gpuh100
-#BSUB -J cyp_seed[1-9]
+#BSUB -J cyp_seed[1-23]
 #BSUB -n 4
 #BSUB -R "span[hosts=1]"
 #BSUB -R "rusage[mem=8GB]"
@@ -10,11 +10,12 @@
 #BSUB -e outputs/seed_%J_%I.err
 set -euo pipefail
 
-# Variants 2, 3 and 4 over three seeds each. The leaders are 0.0072 apart on
-# regression and 0.0004 on classification, which one seed cannot separate.
+# Variants 2, 3 and 4 over three seeds each (1-9). 10-23 extend v3 and v4 to ten seeds.
 # Variant 1 is skipped: it trails by 10% and 54%, so seeds will not save it.
 #   bsub < jobs/seed_repeat.sh
 #   bsub -env "TASK=classification" < jobs/seed_repeat.sh
+# Only the extension:
+#   bsub -J "cyp_seed[10-23]" -env "TASK=classification" < jobs/seed_repeat.sh
 #
 # cfg.seed is weight init and batch order only. The split seed stays 42.
 # Validation only: eval_test=false.
@@ -41,6 +42,22 @@ case "$LSB_JOBINDEX" in
     7) VARIANT=(model.freeze_encoder=true  model.freeze_epochs=5);  SEED=42; TAG="v3" ;;
     8) VARIANT=(model.freeze_encoder=true  model.freeze_epochs=5);  SEED=1;  TAG="v3" ;;
     9) VARIANT=(model.freeze_encoder=true  model.freeze_epochs=5);  SEED=2;  TAG="v3" ;;
+    # Seed extension, v4: seeds 3-9.
+    10) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=3; TAG="v4" ;;
+    11) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=4; TAG="v4" ;;
+    12) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=5; TAG="v4" ;;
+    13) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=6; TAG="v4" ;;
+    14) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=7; TAG="v4" ;;
+    15) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=8; TAG="v4" ;;
+    16) VARIANT=(model.freeze_encoder=true model.freeze_epochs=10); SEED=9; TAG="v4" ;;
+    # Seed extension, v3: seeds 3-9.
+    17) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=3; TAG="v3" ;;
+    18) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=4; TAG="v3" ;;
+    19) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=5; TAG="v3" ;;
+    20) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=6; TAG="v3" ;;
+    21) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=7; TAG="v3" ;;
+    22) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=8; TAG="v3" ;;
+    23) VARIANT=(model.freeze_encoder=true model.freeze_epochs=5);  SEED=9; TAG="v3" ;;
     *) echo "Unexpected LSB_JOBINDEX=$LSB_JOBINDEX" >&2; exit 2 ;;
 esac
 [[ -n "${SEED:-}" ]] || { echo "Empty SEED for index $LSB_JOBINDEX" >&2; exit 2; }
