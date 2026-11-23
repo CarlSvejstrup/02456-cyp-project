@@ -62,8 +62,10 @@ def objective(trial):
             f"model.freeze_epochs=10",
             f"eval_test=false",
         ],
-        check=True,
+        check=False,
     )
+    if run.returncode != 0:
+        raise optuna.TrialPruned()
     with (output_dir / "validation_metrics.json").open() as f:
         metrics = json.load(f)
         if task == "classification":
@@ -87,7 +89,8 @@ if task == "regression":
             study_name="BO_run_1"
     )
 
-study.optimize(objective, n_trials=5000)
+# Run for the job walltime (-W 24:00), with a margin for the last trial.
+study.optimize(objective, timeout=23.5 * 60 * 60)
 
 print("Best score:", study.best_value)
 print("Best parameters:", study.best_params)
