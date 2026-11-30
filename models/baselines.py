@@ -58,9 +58,15 @@ def load_features(frame, name, kwargs, folder, workers):
     todo = todo[~todo.key.isin(cache.keys())]
     if len(todo):
         print(f'Computing {name} features for {len(todo)} molecules', flush=True)
-        with ProcessPoolExecutor(workers) as pool:
-            cache.update(zip(todo.key, pool.map(partial(FEATURIZERS[name], **kwargs),
-                                                todo.SMILES, chunksize=32)))
+        fn = partial(FEATURIZERS[name], **kwargs)
+        if workers <= 1:
+            # GPU featurizers hold a live CUDA context that a fork cannot inherit,
+            # so a single worker runs here instead of in a subprocess.
+            values = [fn(s) for s in todo.SMILES]
+        else:
+            with ProcessPoolExecutor(workers) as pool:
+                values = list(pool.map(fn, todo.SMILES, chunksize=32))
+        cache.update(zip(todo.key, values))
         folder.mkdir(exist_ok=True)
         tmp = path.with_suffix(f'.{os.getpid()}.npz')
         np.savez_compressed(tmp, keys=np.array(list(cache)), X=np.stack(list(cache.values())))
