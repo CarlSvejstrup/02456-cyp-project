@@ -7,3 +7,4 @@ bo_runs/
 outputs/*
 !outputs/.gitkeep
 data/features/
+results/figures/
