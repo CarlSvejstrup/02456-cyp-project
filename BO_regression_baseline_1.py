@@ -1,24 +1,24 @@
 import optuna
-import subprocess
 import sys
 from pathlib import Path
-import json
 from uuid import uuid4
+
+from bo_trial import TrialRunner
 
 
 task = "regression"
 
 run_dir = Path("bo_runs") / uuid4().hex
+runner = TrialRunner(run_dir, task)
 # Define the objective function
 def objective(trial):
-    output_dir = run_dir / f"trial_{trial.number}"
     dropout = trial.suggest_float("dropout", 0, 0.5)
     hidden_dim = trial.suggest_int("hidden_dim", 64, 1024)
     num_layers = trial.suggest_int("num_layers", 1, 10)
     weight_decay = trial.suggest_float("weight_decay", 1e-6, 1e-1, log=True)
     readout_lr = trial.suggest_float("readout_lr", 1e-5, 1e-2, log=True)
 
-    run = subprocess.run(
+    return runner.run(
         [
             sys.executable,
             "finetune.py",
@@ -29,19 +29,10 @@ def objective(trial):
             f"readout.num_layers={num_layers}",
             f"train.weight_decay={weight_decay}",
             f"model.readout_lr={readout_lr}",
-            f"hydra.run.dir={output_dir}",
             f"eval_test=false",
         ],
-        check=True,
+        trial.number,
     )
-    with (output_dir / "validation_metrics.json").open() as f:
-        metrics = json.load(f)
-        if task == "classification":
-            return metrics["macro_MCC"]
-        else:
-            return metrics["macro_ST-RAE"]
-    if task == "classification": return float(run.stdout.split("'macro_MCC': ")[-1][:-2])
-    return float(run.stdout.split("'macro_ST-RAE': ")[-1][:-2])
 
 if task == "classification":
     study = optuna.create_study(
